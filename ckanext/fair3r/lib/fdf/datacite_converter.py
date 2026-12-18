@@ -1450,6 +1450,17 @@ def get_datacite_xml(fdf_json_str: str, title: str, publisher: str, doi: str) ->
             xml_parts.append("    </contributor>")
         xml_parts.append("  </contributors>")
 
+    if datacite_metadata.get("relatedIdentifiers"):
+        xml_parts.append("  <relatedIdentifiers>")
+        for ref in datacite_metadata["relatedIdentifiers"]:
+            xml_parts.append(
+                "    <relatedIdentifier"
+                f' relatedIdentifierType="{_xml_escape(ref["relatedIdentifierType"])}"'
+                f' relationType="{_xml_escape(ref["relationType"])}">'
+                f"{_xml_escape(ref['relatedIdentifier'])}</relatedIdentifier>"
+            )
+        xml_parts.append("  </relatedIdentifiers>")
+
     # Descriptions
     if datacite_metadata.get("descriptions"):
         xml_parts.append("  <descriptions>")

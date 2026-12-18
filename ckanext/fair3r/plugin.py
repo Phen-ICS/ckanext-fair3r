@@ -823,6 +823,30 @@ class Fair3RPlugin(plugins.SingletonPlugin, DefaultTranslation):
 
         return xml_person
 
+    @staticmethod
+    def _merge_related_identifiers(existing, incoming):
+        """Keep destination order and attributes, then append missing relationships."""
+        merged = []
+        seen = set()
+        for entries in (existing, incoming):
+            if not isinstance(entries, list):
+                continue
+            for entry in entries:
+                if not isinstance(entry, dict):
+                    continue
+                key = tuple(
+                    str(entry.get(field) or "").strip()
+                    for field in (
+                        "relatedIdentifier",
+                        "relatedIdentifierType",
+                        "relationType",
+                    )
+                )
+                if key[0] and key not in seen:
+                    seen.add(key)
+                    merged.append(entry)
+        return merged
+
     def build_metadata_dict(self, pkg_dict, metadata_dict, errors):
         """
         Override default DataCite metadata generation to use our structured datacite.* extras
@@ -1174,45 +1198,26 @@ class Fair3RPlugin(plugins.SingletonPlugin, DefaultTranslation):
             errors.pop("schemeURI", None)
 
         if datacite_extras.get("relatedIdentifiers"):
-            metadata_dict["relatedIdentifiers"] = datacite_extras["relatedIdentifiers"]
-            errors.pop("relatedIdentifiers", None)
-            log.info(
-                "Fair3R IDoi: Added %d relatedIdentifiers from datacite extras",
-                len(datacite_extras["relatedIdentifiers"]),
+            references = self._merge_related_identifiers(
+                metadata_dict.get("relatedIdentifiers"),
+                datacite_extras["relatedIdentifiers"],
             )
-        else:
-            log.info("Fair3R IDoi: No relatedIdentifiers found in datacite extras")
+            if references:
+                metadata_dict["relatedIdentifiers"] = references
+                errors.pop("relatedIdentifiers", None)
 
         return metadata_dict, errors
 
     def build_xml_dict(self, metadata_dict, xml_dict):
         """
         Optional customization of the final XML dict structure.
-        Currently just passes through since build_metadata_dict handles everything.
 
         :param metadata_dict: metadata dict from build_metadata_dict
         :param xml_dict: XML-ready dict for datacite.schema42.tostring()
         :returns: xml_dict
         """
 
-        # ckanext-doi may not always carry custom keys from metadata_dict into xml_dict.
-        # Ensure FAIR3R related identifiers survive up to XML serialization.
-        metadata_related_identifiers = metadata_dict.get("relatedIdentifiers") or []
-        xml_related_identifiers = xml_dict.get("relatedIdentifiers") or []
-        if metadata_related_identifiers and not xml_related_identifiers:
-            xml_dict["relatedIdentifiers"] = metadata_related_identifiers
-            log.info(
-                "Fair3R IDoi: Injected %d relatedIdentifiers into xml_dict from metadata_dict",
-                len(metadata_related_identifiers),
-            )
-        else:
-            log.info(
-                "Fair3R IDoi: relatedIdentifiers pre-xml status metadata=%d xml=%d",
-                len(metadata_related_identifiers),
-                len(xml_related_identifiers),
-            )
-
-        # ckanext-doi may also keep only its own auto-generated contributors in xml_dict.
+        # ckanext-doi may keep only its own auto-generated contributors in xml_dict.
         # Use the merged FAIR3R contributor payload from metadata_dict as the source of truth.
         metadata_contributors = metadata_dict.get("contributors") or []
         xml_contributors = xml_dict.get("contributors") or []
@@ -1303,12 +1308,10 @@ class Fair3RPlugin(plugins.SingletonPlugin, DefaultTranslation):
         # Remove only the auto-generated placeholder relatedIdentifier pointing to
         # DataCite API endpoint when it is marked as IsDerivedFrom.
         sanitized_related_identifiers = []
-        for identifier in xml_dict.get("relatedIdentifiers") or []:
-            if not isinstance(identifier, dict):
-                continue
-            rid = str(identifier.get("relatedIdentifier") or "").strip()
-            if not rid:
-                continue
+        for identifier in self._merge_related_identifiers(
+            xml_dict.get("relatedIdentifiers"), metadata_dict.get("relatedIdentifiers")
+        ):
+            rid = str(identifier["relatedIdentifier"]).strip()
             relation_type = str(identifier.get("relationType") or "").strip().lower()
             if (
                 rid.lower().startswith("https://api.test.datacite.org/dois")

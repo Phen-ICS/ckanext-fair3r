@@ -450,3 +450,56 @@ def test_split_full_name_both_orders():
     assert split("Doe, Jane") == ("Doe", "Jane")
     assert split("Jane Doe") == ("Doe", "Jane")
     assert split("Doe") == ("Doe", "")
+
+
+def test_build_metadata_dict_keeps_existing_related_identifiers():
+    existing = {
+        "relatedIdentifier": "https://example.org/other",
+        "relatedIdentifierType": "URL",
+        "relationType": "References",
+    }
+    package = dict(existing, relatedIdentifier="https://example.org/package")
+    extra = {
+        "key": "datacite.relatedIdentifiers",
+        "value": json.dumps([package, existing]),
+    }
+    metadata, errors = plugin.Fair3RPlugin().build_metadata_dict(
+        {"extras": [extra]}, {"relatedIdentifiers": [existing]}, {}
+    )
+    assert not errors
+    assert metadata["relatedIdentifiers"] == [existing, package]
+
+
+def test_build_xml_dict_merges_partial_references_and_preserves_distinct_relations():
+    p = plugin.Fair3RPlugin()
+    spec = {
+        "relatedIdentifier": "https://example.org/spec",
+        "relatedIdentifierType": "URL",
+        "relationType": "References",
+    }
+    package = dict(spec, relatedIdentifier="https://example.org/package")
+    describes = dict(package, relationType="Describes")
+    metadata = {"relatedIdentifiers": [package, spec, describes]}
+    seed = {"relatedIdentifiers": [dict(spec, resourceTypeGeneral="Text")]}
+    expected = [seed["relatedIdentifiers"][0], package, describes]
+    result = p.build_xml_dict(metadata, seed)
+    assert result["relatedIdentifiers"] == expected
+    assert p.build_xml_dict(metadata, result)["relatedIdentifiers"] == expected
+    assert p.build_xml_dict(metadata, {})["relatedIdentifiers"] == [
+        package,
+        spec,
+        describes,
+    ]
+
+
+def test_build_xml_dict_filters_only_the_generated_placeholder():
+    placeholder = {
+        "relatedIdentifier": "https://api.test.datacite.org/dois",
+        "relatedIdentifierType": "URL",
+        "relationType": "IsDerivedFrom",
+    }
+    keep = dict(placeholder, relationType="References")
+    result = plugin.Fair3RPlugin().build_xml_dict(
+        {"relatedIdentifiers": [keep]}, {"relatedIdentifiers": [placeholder, {}, None]}
+    )
+    assert result["relatedIdentifiers"] == [keep]

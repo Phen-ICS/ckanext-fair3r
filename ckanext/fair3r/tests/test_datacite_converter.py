@@ -5,6 +5,7 @@ Tests conversion of FDF JSON to DataCite-compatible metadata.
 """
 
 import json
+import xml.etree.ElementTree as ET
 
 import pytest
 
@@ -247,6 +248,34 @@ class TestDataCiteConverter:
         # Check descriptions
         assert "<descriptions>" in xml
         assert "Radioactivity studies dataset" in xml
+
+    def test_xml_preserves_related_identifiers(self):
+        refs = [
+            {
+                "relatedIdentifier": "https://example.org/v1/data.zip?a=1&b=2",
+                "relatedIdentifierType": "URL",
+                "relationType": "Describes",
+            },
+            {
+                "relatedIdentifier": "https://example.org/spec",
+                "relatedIdentifierType": "URL",
+                "relationType": "References",
+            },
+        ]
+        xml = get_datacite_xml(
+            json.dumps({"relatedIdentifiers": refs}), "Test", "Test", ""
+        )
+        ns = {"d": "http://datacite.org/schema/kernel-4"}
+        nodes = ET.fromstring(xml).findall(
+            "d:relatedIdentifiers/d:relatedIdentifier", ns
+        )
+        assert [
+            dict(node.attrib, relatedIdentifier=node.text) for node in nodes
+        ] == refs
+
+    def test_xml_omits_empty_related_identifiers(self):
+        xml = get_datacite_xml('{"relatedIdentifiers": []}', "Test", "Test", "")
+        assert ET.fromstring(xml).find("{*}relatedIdentifiers") is None
 
     def test_invalid_json(self):
         """Test error handling for invalid JSON."""
